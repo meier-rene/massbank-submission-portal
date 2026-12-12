@@ -64,6 +64,19 @@ registry:
 registry.gitlab.com/uniluxembourg/lcsb/eci/massbank-submission-portal
 ```
 
+GitHub Actions also builds and smoke-tests the image on every branch push, then publishes
+it to GitHub Container Registry (GHCR). The `main` branch is published as `latest`; each
+other branch is published under its branch name (slashes and other invalid tag characters
+are replaced, with a short hash added to keep the result unique):
+
+```text
+ghcr.io/meier-rene/massbank-submission-portal:latest
+ghcr.io/meier-rene/massbank-submission-portal:vm-integration-demo
+```
+
+The GHCR package may need to be made public in the repository owner's package settings
+before it can be pulled anonymously.
+
 Each build gets the commit ID as tag, plus the branch name. Git tags become image tags
 too, so a release is just:
 

@@ -1,0 +1,101 @@
+name: Publish image to GHCR
+
+on:
+  push:
+    branches:
+      - "**"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ghcr-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Determine image and tag
+        id: image
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          branch="$GITHUB_REF_NAME"
+
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            tag=latest
+          else
+            tag=$(printf '%s' "$branch" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_.-]+/-/g; s/^-+//; s/-+$//')
+            [[ -n "$tag" ]] || tag=branch
+
+            # Keep sanitized names unique, valid as Docker tags, and below 128 characters.
+            if [[ "$tag" != "$branch" || "$tag" == latest || ${#tag} -gt 128 ]]; then
+              suffix=$(printf '%s' "$branch" | sha256sum | cut -c1-8)
+              tag="${tag:0:119}-$suffix"
+            fi
+          fi
+
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build image
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: >-
+          docker build --pull
+          --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+          --tag "$IMAGE:$GITHUB_SHA" .
+
+      - name: Smoke-test image
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        shell: bash
+        run: |
+          image="$IMAGE:$GITHUB_SHA"
+
+          echo "--- Python must be 3.14"
+          python_version=$(docker run --rm "$image" python --version 2>&1)
+          echo "$python_version"
+          [[ "$python_version" =~ ^Python\ 3\.14\. ]]
+
+          echo "--- Portal application must import"
+          docker run --rm \
+            -e TOKEN_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+            -e SESSION_SECRET=test-session-secret \
+            -e DATABASE_URL=postgresql+psycopg://test:test@localhost/test \
+            "$image" python -c "import app.main; print('application import ok')"
+
+          echo "--- Java must be 21"
+          java_version=$(docker run --rm "$image" java -version 2>&1)
+          echo "$java_version"
+          [[ "$java_version" == *'version "21'* ]]
+
+          echo "--- Portal must find the validator baked into the image"
+          jar=$(docker run --rm "$image" python -c "from app.massbank.validator import find_validator_jar; print(find_validator_jar())")
+          echo "$jar"
+          [[ "$jar" == /opt/massbank-tools/MassBank-cli-tools/lib/Validator.jar ]]
+
+          echo "--- SPLASH must match the known value for the test peaks"
+          splash=$(docker run --rm "$image" python -c "from app.massbank.splash_generator import generate_splash; print(generate_splash([{'mz':100.0,'intensity':200},{'mz':150.0,'intensity':500},{'mz':200.0,'intensity':1000}]))")
+          echo "$splash"
+          [[ "$splash" == splash10-0udi-0690000000-1ac11d9a2d4a101cbb7b ]]
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish image
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$TAG"
+          docker push "$IMAGE:$TAG"
