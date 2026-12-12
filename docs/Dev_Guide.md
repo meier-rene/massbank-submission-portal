@@ -9,44 +9,37 @@ This section covers installation setup. The commands below work the same way on 
 
 ### 1.1 Requirements
 
-- Python 3.11 or newer
+- Python 3.14 and uv
 - PostgreSQL 15 or newer
-- A Java runtime (JDK 17) — required only for the validator and SPLASH generator, both of which are Java tools wrapped by this application
+- Java 21 (JDK) — required only for the validator and SPLASH generator, both of which are Java tools wrapped by this application
 - Git
 - VS Code, or any editor you're comfortable with
 
 ### 1.2 Setting up the project folder
 
-Everything in this project lives inside a Python virtual environment. Create and activate one:
+Run uv sync to create `.venv` and install the exact versions recorded in `uv.lock`:
 
 ```bash
-python -m venv .venv
-
-# Linux / macOS
-source .venv/bin/activate
-
-# Windows (PowerShell)
-.venv\Scripts\activate
+uv sync
 ```
 
-### 1.3 Installing dependencies
-
-The core stack is FastAPI for the web framework, Jinja2 for HTML templates, and a handful of libraries for talking to GitHub and parsing CSVs:
+Run project commands through `uv run`, which uses the project environment without
+requiring manual activation:
 
 ```bash
-pip install fastapi uvicorn jinja2 python-multipart pandas GitPython PyGithub
+uv run alembic upgrade head
+uv run uvicorn app.main:application --reload
 ```
 
-Once the database layer was added (covered in Section 2), three more packages became necessary:
+### 1.3 Managing dependencies
+
+Declare direct dependencies in `pyproject.toml` and commit the generated `uv.lock`.
+After changing dependencies, run `uv lock` and `uv sync` so the lock and local
+environment stay in sync. `requirements.txt` is a generated compatibility export,
+not the source of truth; regenerate it with:
 
 ```bash
-pip install sqlalchemy psycopg alembic python-dotenv
-```
-
-After installing everything, freeze the list so anyone else setting up the project gets the exact same versions:
-
-```bash
-pip freeze > requirements.txt
+uv export --locked --no-hashes --format requirements-txt --output-file requirements.txt
 ```
 
 ### 1.4 Folder layout
@@ -75,8 +68,11 @@ massbank-submission-portal/
 ├── docs/                → this guide
 ├── .env.example
 ├── .gitignore
+├── .python-version
 ├── alembic.ini
-└── requirements.txt
+├── pyproject.toml
+├── requirements.txt    → generated compatibility export
+└── uv.lock
 ```
 
 > **Note:** The `runtime/` directory is intentionally excluded from version control. It holds state that's created fresh every time the application starts — uploaded files, cloned repositories, logs. None of it belongs in Git.

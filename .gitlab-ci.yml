@@ -28,6 +28,17 @@ test:
   script:
     - docker pull "$IMAGE"
     - |
+      echo "--- Python must be 3.14"
+      python_version=$(docker run --rm "$IMAGE" python --version 2>&1)
+      echo "$python_version"
+      echo "$python_version" | grep -q '^Python 3\.14\.'
+    - |
+      echo "--- Portal application must import"
+      docker run --rm -e TOKEN_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+        -e SESSION_SECRET=test-session-secret \
+        -e DATABASE_URL=postgresql+psycopg://test:test@localhost/test "$IMAGE" \
+        python -c "import app.main; print('application import ok')"
+    - |
       echo "--- Java must be 21"
       docker run --rm "$IMAGE" java -version 2>&1 | tee /tmp/java.txt
       grep -q 'version "21' /tmp/java.txt

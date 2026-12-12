@@ -1,4 +1,5 @@
 .env
+.venv/
 .git
 runtime/
 __pycache__/

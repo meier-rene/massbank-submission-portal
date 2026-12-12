@@ -196,14 +196,12 @@ kubectl -n massbank exec deploy/massbank-submission-portal -c massbank-submissio
 
 ## Running it locally
 
-You need Python 3.11 or newer, PostgreSQL, Java 21 (JDK) and git.
+You need Python 3.14, uv, PostgreSQL, Java 21 (JDK) and git.
 
 ```bash
 git clone <repo-url>
 cd massbank-submission-portal
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+uv sync
 ```
 
 The validator and the SPLASH helper go into `runtime/tools`:
@@ -222,8 +220,8 @@ Then fill in `.env` (start from `.env.example`, and don't commit it), create the
 and start the app:
 
 ```bash
-alembic upgrade head
-uvicorn app.main:application --reload
+uv run alembic upgrade head
+uv run uvicorn app.main:application --reload
 ```
 
 The portal is then at http://localhost:8000.
