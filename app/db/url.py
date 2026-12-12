@@ -1,25 +1,20 @@
-"""Database address for the portal and for alembic.
-
-Either DATABASE_URL (a complete address, as in .env), or separate parts as
-Kubernetes provides them: DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD.
-Built from parts, the password is escaped safely, so any characters work.
-"""
+"""SQLite database address for the portal and Alembic."""
 import os
+from pathlib import Path
 
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 
 
 def database_url() -> str:
     url = os.getenv("DATABASE_URL")
     if url:
+        parsed_url = make_url(url)
+        if parsed_url.get_backend_name() != "sqlite":
+            raise RuntimeError("DATABASE_URL must use SQLite, for example sqlite:///runtime/portal.sqlite3")
+        if parsed_url.database and parsed_url.database != ":memory:":
+            Path(parsed_url.database).parent.mkdir(parents=True, exist_ok=True)
         return url
-    if os.getenv("DB_HOST"):
-        return URL.create(
-            "postgresql+psycopg",
-            username=os.getenv("DB_USER"),
-            password=os.getenv("DB_PASSWORD"),
-            host=os.getenv("DB_HOST"),
-            port=int(os.getenv("DB_PORT", "5432")),
-            database=os.getenv("DB_NAME"),
-        ).render_as_string(hide_password=False)
-    raise RuntimeError("Set DATABASE_URL, or DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD")
+
+    database_path = Path(os.getenv("RUNTIME_DIR", "runtime")) / "portal.sqlite3"
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+    return URL.create("sqlite", database=database_path.as_posix()).render_as_string(hide_password=False)

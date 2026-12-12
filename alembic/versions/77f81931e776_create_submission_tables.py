@@ -9,7 +9,6 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = '77f81931e776'
@@ -24,7 +23,7 @@ def upgrade() -> None:
     op.create_table('contributor_cache',
     sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
     sa.Column('source', sa.String(length=255), nullable=False),
-    sa.Column('contributors', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+    sa.Column('contributors', sa.JSON(), nullable=False),
     sa.Column('expires_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.PrimaryKeyConstraint('id')
@@ -33,20 +32,20 @@ def upgrade() -> None:
     sa.Column('inchikey', sa.String(length=100), nullable=False),
     sa.Column('formula', sa.String(length=255), nullable=True),
     sa.Column('exact_mass', sa.String(length=255), nullable=True),
-    sa.Column('synonyms', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-    sa.Column('raw_response', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+    sa.Column('synonyms', sa.JSON(), nullable=True),
+    sa.Column('raw_response', sa.JSON(), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), nullable=False),
     sa.PrimaryKeyConstraint('inchikey')
     )
     op.create_table('submissions',
-    sa.Column('id', sa.UUID(), nullable=False),
+    sa.Column('id', sa.Uuid(), nullable=False),
     sa.Column('github_username', sa.String(length=255), nullable=False),
     sa.Column('contributor', sa.String(length=255), nullable=False),
     sa.Column('authors', sa.Text(), nullable=True),
     sa.Column('license', sa.String(length=100), nullable=True),
     sa.Column('contact_email', sa.String(length=255), nullable=True),
-    sa.Column('status', sa.Enum('uploaded', 'precheck_running', 'precheck_failed', 'precheck_passed', 'record_generation', 'validation_pending', 'validation_failed', 'ready_for_github', 'github_pending', 'github_failed', 'completed', name='submission_status'), nullable=False),
+    sa.Column('status', sa.String(length=50), nullable=False),
     sa.Column('current_step', sa.String(length=255), nullable=False),
     sa.Column('progress_percent', sa.Integer(), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
@@ -54,8 +53,8 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('generated_records',
-    sa.Column('id', sa.UUID(), nullable=False),
-    sa.Column('submission_id', sa.UUID(), nullable=False),
+    sa.Column('id', sa.Uuid(), nullable=False),
+    sa.Column('submission_id', sa.Uuid(), nullable=False),
     sa.Column('accession', sa.String(length=255), nullable=False),
     sa.Column('file_path', sa.Text(), nullable=False),
     sa.Column('validation_status', sa.String(length=100), nullable=True),
@@ -64,8 +63,8 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id')
     )
     op.create_table('uploaded_files',
-    sa.Column('id', sa.UUID(), nullable=False),
-    sa.Column('submission_id', sa.UUID(), nullable=False),
+    sa.Column('id', sa.Uuid(), nullable=False),
+    sa.Column('submission_id', sa.Uuid(), nullable=False),
     sa.Column('original_filename', sa.String(length=500), nullable=False),
     sa.Column('stored_path', sa.Text(), nullable=False),
     sa.Column('file_type', sa.String(length=50), nullable=False),

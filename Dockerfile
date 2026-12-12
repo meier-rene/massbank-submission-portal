@@ -1,7 +1,7 @@
 # ---- Stage 1: build the MassBank tools (validator + SPLASH helper) ----
-FROM eclipse-temurin:21-jdk AS tools
-ARG CLI_TOOLS_VERSION=v1.3.0
-ARG CLI_TOOLS_SHA256=95ca899b7bb5b41296b92135bf51de259b80654851cc792ec78233692e386fa9
+FROM docker.io/eclipse-temurin:25-jdk AS tools
+ARG CLI_TOOLS_VERSION=v1.4
+ARG CLI_TOOLS_SHA256=397ce0765e3bc567a029013b9814dc7d0cb84f4342db7017150b8b74296be377
 WORKDIR /opt/massbank-tools
 RUN apt-get update && apt-get install -y --no-install-recommends unzip \
  && rm -rf /var/lib/apt/lists/*
@@ -12,15 +12,15 @@ RUN echo "${CLI_TOOLS_SHA256}  /tmp/cli-tools.zip" | sha256sum -c - \
  && rm /tmp/cli-tools.zip
 # Our SPLASH helper, compiled against the SPLASH library inside Validator.jar
 COPY tools/splash-helper/SplashGenerator.java splash-helper/
-RUN javac --release 21 -cp MassBank-cli-tools/lib/Validator.jar \
+RUN javac --release 25 -cp MassBank-cli-tools/lib/Validator.jar \
       -d splash-helper splash-helper/SplashGenerator.java
 
 # ---- Stage 2: the portal ----
-FROM python:3.14-slim
+FROM docker.io/library/python:3.14-slim
 # uv is pinned so image builds use a stable installer version.
 COPY --from=ghcr.io/astral-sh/uv:0.11.19 /uv /uvx /bin/
-# Java 21 runtime from the official Temurin image
-COPY --from=eclipse-temurin:21-jre /opt/java/openjdk /opt/java/openjdk
+# Java 25 runtime from the official Temurin image
+COPY --from=docker.io/eclipse-temurin:25-jre /opt/java/openjdk /opt/java/openjdk
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH=/app/.venv/bin:/opt/java/openjdk/bin:$PATH
 # git: pushes records to the contributor's fork

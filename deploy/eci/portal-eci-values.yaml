@@ -3,10 +3,6 @@
 host: eci-smise-test01-srv.lcsb.uni.lu
 pathPrefix: MassBank
 
-database:
-  # MassBank's postgres (release "massbank")
-  host: massbank-postgres
-
 github:
   # TEST: pull requests go to your fork, never to MassBank/MassBank-data
   prTargetOwner: anjuraj15

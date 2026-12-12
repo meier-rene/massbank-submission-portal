@@ -61,28 +61,4 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
-{{/*
-Database host, account and password secret used by the portal itself.
-*/}}
-{{- define "massbank-submission-portal.dbHost" -}}
-{{- default (printf "%s-postgres" .Release.Name) .Values.database.host }}
-{{- end }}
-
-{{- define "massbank-submission-portal.dbUser" -}}
-{{- if .Values.database.dedicatedUser }}{{ .Values.database.portalUsername }}{{ else }}{{ .Values.username }}{{ end }}
-{{- end }}
-
-{{- define "massbank-submission-portal.dbPasswordSecret" -}}
-{{- if .Values.database.dedicatedUser }}{{ .Values.database.portalPasswordSecret }}{{ else }}postgres-pw{{ end }}
-{{- end }}
-
-{{/*
-Postgres names are put into SQL, so only allow plain identifiers.
-*/}}
-{{- define "massbank-submission-portal.checkIdentifiers" -}}
-{{- range $what, $name := dict "database.name" .Values.database.name "database.portalUsername" .Values.database.portalUsername "username" .Values.username }}
-{{- if not (regexMatch "^[a-z_][a-z0-9_]{0,62}$" $name) }}
-{{- fail (printf "%s must be a plain postgres name (a-z, 0-9, _), got %q" $what $name) }}
-{{- end }}
-{{- end }}
-{{- end }}
+{{/* SQLite uses persistent runtime storage; the chart needs no database settings. */}}

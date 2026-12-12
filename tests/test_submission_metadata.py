@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://test:test@localhost/test")
+os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("TOKEN_ENCRYPTION_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 
 from fastapi import FastAPI, Request
@@ -18,8 +18,6 @@ from fastapi.staticfiles import StaticFiles
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import create_engine, inspect, select, text
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -30,11 +28,6 @@ from app.massbank.csv_precheck import precheck_csv
 from app.massbank.record_generator import generate_record, generate_records_from_csv
 from app.massbank.structure import complete_structure
 from app.routes import submission as submission_routes
-
-
-@compiles(JSONB, "sqlite")
-def compile_jsonb_sqlite(type_, compiler, **kwargs):
-    return "JSON"
 
 
 CSV = (

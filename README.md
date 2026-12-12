@@ -27,9 +27,9 @@ In Kubernetes there are two Helm releases in the same namespace:
   we only use our own values file.
 - `massbank-submission-portal`, installed from the chart in this repository.
 
-The portal uses MassBank's Postgres server, but with its own database (`submissions`)
-and, by default, its own database user. That user can only access the portal's database,
-not the MassBank data.
+The portal stores its data in a SQLite file under its persistent runtime volume. It does
+not require a separate database server; the existing runtime volume also keeps uploads
+and working files between restarts.
 
 The Submit page itself is part of the MassBank website code (MassBank3), not of this
 repository. For now it only exists in a fork of MassBank3 (branch `submission-portal`).
@@ -52,13 +52,13 @@ Dockerfile
 
 ## Docker image
 
-The image contains everything the portal needs: Python, Java 21, the MassBank validator
-(v1.3.0, downloaded during the build and checked against its SHA-256) and the SPLASH
+The image contains everything the portal needs: Python, Java 25, the MassBank validator
+(v1.4, downloaded during the build and checked against its SHA-256) and the SPLASH
 helper, which is compiled during the build.
 
-GitLab CI builds the image on every push, runs a few quick tests on it (Java version,
-validator found, SPLASH result for a known peak list) and publishes it to the GitLab
-registry:
+GitLab CI builds the image on every push and tests the Java version, a passing and a
+failing validator input, and the SPLASH result for a known peak list before publishing
+it to the GitLab registry:
 
 ```
 registry.gitlab.com/uniluxembourg/lcsb/eci/massbank-submission-portal
@@ -99,15 +99,7 @@ You also need a GitHub OAuth app for the portal. In the app settings, use
 
 ### Secrets
 
-The portal needs two secrets. `postgres-pw` is already there from the MassBank install.
-
-```bash
-# password for the portal's own database user
-kubectl -n massbank create secret generic submission-portal-db \
-  --from-file=password=<(printf %s "$(openssl rand -hex 24)")
-```
-
-The second one holds the GitHub app details and two generated keys. It's easiest to put
+The portal needs one secret with the GitHub app details and two generated keys. It's easiest to put
 this in a small script and run it, so the GitHub values aren't shown on screen:
 
 ```bash
@@ -128,9 +120,6 @@ Only the settings that differ from the defaults go in here. Something like:
 ```yaml
 host: massbank.example.org
 pathPrefix: MassBank
-
-database:
-  host: massbank-postgres     # the Postgres service of the MassBank release
 
 github:
   prTargetOwner: MassBank
@@ -160,19 +149,11 @@ To see if it came up:
 kubectl -n massbank get pods -l app.kubernetes.io/name=massbank-submission-portal
 ```
 
-Before the portal starts, a small setup step creates the database and the database user
-if they don't exist yet. You can look at what it did with:
-
-```bash
-kubectl -n massbank logs deploy/massbank-submission-portal -c massbank-submission-portal-db-setup
-```
-
-If you'd rather have the portal use MassBank's own database user, set
-`database.dedicatedUser: false`. You can switch between the two later, the data stays.
-
-Migrations run automatically when the portal starts, so an upgrade is just
-`helm upgrade` with the same command. During an upgrade the portal is down for a few
-seconds, since its storage volume can only be attached to one pod at a time.
+The chart stores the database at `/app/runtime/portal.sqlite3` on the persistent runtime
+volume. Alembic migrations run automatically when the portal starts, so an upgrade is
+just `helm upgrade` with the same command. The chart enforces a single replica because
+SQLite is intended for one portal instance. Back up the entire runtime volume regularly;
+it contains the database, uploaded files and working data needed to restore submissions.
 
 ### The Submit page
 
@@ -186,7 +167,7 @@ The Helm chart sets these for you. For local development they go into `.env`.
 
 | Variable | What it's for |
 |---|---|
-| `DATABASE_URL` | Database connection. The chart uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` instead. |
+| `DATABASE_URL` | Optional SQLite URL; defaults to `sqlite:///runtime/portal.sqlite3`. |
 | `ROOT_PATH` | URL prefix, e.g. `/MassBank-submit` |
 | `APP_BASE_URL` | Public URL of the portal, used for the GitHub login |
 | `POST_LOGIN_REDIRECT` | Page users get sent to after login, e.g. `/MassBank/submit` |
@@ -195,7 +176,7 @@ The Helm chart sets these for you. For local development they go into `.env`.
 | `TOKEN_ENCRYPTION_KEY` | Used to encrypt the users' GitHub tokens. The portal won't start without it. |
 | `HTTPS_ONLY` | `true`, unless you test over plain http |
 | `PR_TARGET_OWNER`, `PR_TARGET_REPO`, `PR_TARGET_BASE_BRANCH` | Where the pull requests go |
-| `RUNTIME_DIR` | Where uploads and git checkouts are stored |
+| `RUNTIME_DIR` | Where the database, uploads and git checkouts are stored |
 | `TOOLS_DIR` | Where the validator and the SPLASH helper are |
 
 Careful with `PR_TARGET_OWNER`: if it's not set, it falls back to `MassBank`. When
@@ -209,7 +190,7 @@ kubectl -n massbank exec deploy/massbank-submission-portal -c massbank-submissio
 
 ## Running it locally
 
-You need Python 3.14, uv, PostgreSQL, Java 21 (JDK) and git.
+You need Python 3.14, uv, Java 25 (JDK) and git. SQLite is included with Python; no database server is needed.
 
 ```bash
 git clone <repo-url>
@@ -221,23 +202,24 @@ The validator and the SPLASH helper go into `runtime/tools`:
 
 ```bash
 mkdir -p runtime/tools && cd runtime/tools
-curl -LO https://github.com/MassBank/MassBank-cli-tools/releases/download/v1.3.0/MassBank-cli-tools-v1.3.0.zip
-unzip MassBank-cli-tools-v1.3.0.zip && rm MassBank-cli-tools-v1.3.0.zip
+curl -LO https://github.com/MassBank/MassBank-cli-tools/releases/download/v1.4/MassBank-cli-tools-v1.4.zip
+unzip MassBank-cli-tools-v1.4.zip && rm MassBank-cli-tools-v1.4.zip
 mkdir -p splash-helper
 cp ../../tools/splash-helper/SplashGenerator.java splash-helper/
-javac --release 21 -cp MassBank-cli-tools/lib/Validator.jar -d splash-helper splash-helper/SplashGenerator.java
+javac --release 25 -cp MassBank-cli-tools/lib/Validator.jar -d splash-helper splash-helper/SplashGenerator.java
 cd ../..
 ```
 
-Then fill in `.env` (start from `.env.example`, and don't commit it), create the tables
-and start the app:
+Then fill in `.env` (start from `.env.example`, and don't commit it). The default SQLite
+file is created under `runtime/` when migrations run:
 
 ```bash
 uv run alembic upgrade head
 uv run uvicorn app.main:application --reload
 ```
 
-The portal is then at http://localhost:8000.
+The portal is then at http://localhost:8000. Keep `runtime/` when restarting the app and
+back it up to preserve the database and uploaded files.
 
 The upload form's shared metadata takes precedence over matching CSV values when
 records are generated; blank optional form fields fall back to the CSV. The form

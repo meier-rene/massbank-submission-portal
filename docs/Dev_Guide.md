@@ -10,8 +10,8 @@ This section covers installation setup. The commands below work the same way on 
 ### 1.1 Requirements
 
 - Python 3.14 and uv
-- PostgreSQL 15 or newer
-- Java 21 (JDK) — required only for the validator and SPLASH generator, both of which are Java tools wrapped by this application
+- SQLite (included with Python; no separate installation required)
+- Java 25 (JDK) — required only for the MassBank validator v1.4 and SPLASH generator, both of which are Java tools wrapped by this application
 - Git
 - VS Code, or any editor you're comfortable with
 
@@ -75,51 +75,35 @@ massbank-submission-portal/
 └── uv.lock
 ```
 
-> **Note:** The `runtime/` directory is intentionally excluded from version control. It holds state that's created fresh every time the application starts — uploaded files, cloned repositories, logs. None of it belongs in Git.
+> **Note:** The `runtime/` directory is intentionally excluded from version control. It holds persistent application state created at runtime — the SQLite database, uploaded files, cloned repositories and logs. Preserve and back it up for deployments.
 
 ---
 
 ## 2. The database layer
 
-The application generates MassBank records directly from an uploaded CSV with no persistence in between. To track a submission's progress, a proper database layer using PostgreSQL, SQLAlchemy, and Alembic for migrations was added.
+The portal uses SQLite through SQLAlchemy. No database server, account or manual database creation is needed. By default, the database is the file `runtime/portal.sqlite3`.
 
-### 2.1 Installing PostgreSQL and creating the database
+### 2.1 Database location and setup
 
-With PostgreSQL installed, the database and a dedicated application user need to be created. This was done two ways during development, first directly through the `psql` shell, and later through pgAdmin's graphical interface. Both are documented here since either works.
+`RUNTIME_DIR` defaults to `runtime`; the application creates this directory if needed. To choose another location, set `RUNTIME_DIR` or provide a SQLite URL in `DATABASE_URL`, for example:
 
-**Using the psql shell:**
-
-```sql
-CREATE DATABASE massbank_portal;
-CREATE USER massbank WITH PASSWORD 'your_password';
-GRANT ALL PRIVILEGES ON DATABASE massbank_portal TO massbank;
-```
-
-```sql
-\c massbank_portal
-GRANT USAGE, CREATE ON SCHEMA public TO massbank;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO massbank;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO massbank;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO massbank;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO massbank;
-```
-
-The `massbank` user can only access tables that already existed at the time the GRANT was run. Every new table created afterwards by a migration would silently lack permissions, and the application would fail with a permissions error the first time it tried to query a newly created table.
-
-**Using pgAdmin instead:** right-click *Login/Group Roles* in the sidebar, choose *Create → Login/Group Role*, set the name to `massbank` and a password under the *Definition* tab, and tick *Can login* under *Privileges*. Save, then open the Query Tool against `massbank_portal` and run the same GRANT statements as above.
-
-### 2.2 Environment configuration
-
-The application reads its database connection string from an environment variable. Create a `.env` file in the project root:
-
-```
-DATABASE_URL=postgresql+psycopg://massbank:your_password@localhost:5432/massbank_portal
+```env
 RUNTIME_DIR=runtime
+# Optional; the default is sqlite:///runtime/portal.sqlite3
+DATABASE_URL=sqlite:////srv/portal/portal.sqlite3
 ```
 
-### 2.3 Defining the schema
+Run the schema migrations with:
 
-The schema lives in `app/db/models.py` as SQLAlchemy ORM classes. Five tables make up the core of the application:
+```bash
+uv run alembic upgrade head
+```
+
+The container entrypoint applies migrations at startup. Schema history is kept in Alembic revisions; a new installation starts with an empty SQLite database. This project does not migrate data from an existing PostgreSQL instance.
+
+### 2.2 Schema
+
+The schema lives in `app/db/models.py` as SQLAlchemy ORM classes. The core tables are:
 
 | Table | What it tracks |
 |---|---|
@@ -129,58 +113,13 @@ The schema lives in `app/db/models.py` as SQLAlchemy ORM classes. Five tables ma
 | `pubchem_cache` | Compound data (formula, exact mass, synonyms) keyed by InChIKey, so repeated lookups don't hit the PubChem API |
 | `contributor_cache` | A cached snapshot of the contributor folder list from the MassBank-data GitHub repo, refreshed every 24 hours |
 
-The `status` field on `Submission` deserves a closer look, since it's the backbone of how the whole workflow is tracked. It moves through a defined sequence of states — `uploaded`, `precheck_running`, `precheck_passed`/`precheck_failed`, `records_created_running`, `validation_running`, `validation_passed`/`validation_failed`, `github_pending`, `github_passed` — and the UI reads this field to decide what buttons to show and what step to display. Keeping this as an explicit enum rather than a loose string made it much easier to reason about what state the application can be in at any point.
+The `status` field on `Submission` tracks the upload and processing workflow. UUID identifiers and JSON fields use SQLAlchemy's portable types, and SQLite foreign-key enforcement is enabled by the application.
 
-### 2.4 Setting up Alembic
+### 2.3 Persistence and backups
 
-Alembic manages schema changes as a sequence of migration files, so the database can be brought up to date on any machine by running one command rather than manually comparing table structures.
+For container or Kubernetes deployments, persist and back up the entire `runtime/` directory, not just `portal.sqlite3`: uploads and other submission files are stored alongside the database. The Helm chart mounts this directory on a persistent volume and enforces a single replica. SQLite is suitable for this single-instance setup; do not run multiple portal replicas against the same file.
 
-```bash
-alembic init alembic
-```
-
-Two files need editing after initialisation. In `alembic/env.py`, the line that decides what the migration system compares against the live database needs to point at the actual models:
-
-```python
-from app.db.models import Base
-target_metadata = Base.metadata
-```
-
-And `alembic.ini` needs the connection string. During early development this was hardcoded directly in the file for simplicity:
-
-```ini
-sqlalchemy.url = postgresql+psycopg://massbank:your_password@localhost:5432/massbank_portal
-```
-
-> **Important:** This was later changed. A hardcoded password in `alembic.ini` would end up committed to Git the moment the file is added to version control. The fix was to leave `sqlalchemy.url` blank in `alembic.ini` and instead load it from `.env` inside `env.py`:
-
-```python
-import os
-from dotenv import load_dotenv
-load_dotenv()
-
-db_url = os.getenv("DATABASE_URL")
-if db_url:
-    config.set_main_option("sqlalchemy.url", db_url)
-```
-
-With that in place, `alembic.ini` contains no secrets and is safe to commit.
-
-### 2.5 Creating and running the first migration
-
-```bash
-alembic revision --autogenerate -m "create submission tables"
-alembic upgrade head
-```
-
-Confirm the tables landed correctly, either via `psql`:
-
-```sql
-\c massbank_portal
-\dt
-```
-
-or in pgAdmin under *massbank_portal → Schemas → public → Tables* (right-click and *Refresh* if the new tables don't appear immediately). Either way, you should see all five tables listed plus `alembic_version`, which Alembic uses internally to track which migrations have already been applied.
+For a consistent backup, stop the portal before copying the runtime directory, or use SQLite's online backup API. Keep the backup outside the container and verify that it can be restored.
 
 ---
 
@@ -194,7 +133,7 @@ The workflow was restructured into two distinct phases. The first phase, `/uploa
 
 ```
 POST /upload/precheck
-  → create a submission row in PostgreSQL (status = uploaded)
+  → create a submission row in SQLite (status = uploaded)
   → save the CSV to runtime/uploads/<submission_id>/<filename>
   → create an uploaded_files row pointing at that saved file
   → run csv_precheck.py against the file
@@ -215,7 +154,7 @@ Once a submission passes precheck and the user proceeds, the complete sequence r
 ```
 GitHub login (OAuth)
   → Upload CSV / MSP
-  → Create submission row in PostgreSQL
+  → Create submission row in SQLite
   → Save uploaded files under runtime/uploads/<submission_id>/
   → Run CSV precheck
   → Open /submission/<id> — the submission workspace

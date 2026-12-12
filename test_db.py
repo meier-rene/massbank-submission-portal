@@ -1,6 +1,6 @@
-from app.db.session import engine
+from app.db.session import DATABASE_URL, engine
 
-print(engine)
+print(f"SQLite database: {DATABASE_URL}")
 
 with engine.connect() as conn:
-    print("PostgreSQL connection successful")
+    print("SQLite connection successful")

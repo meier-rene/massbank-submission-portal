@@ -2,8 +2,7 @@ import enum
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -35,7 +34,7 @@ class SubmissionStatus(str, enum.Enum):
 class Submission(Base):
     __tablename__ = "submissions"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     github_username: Mapped[str] = mapped_column(String(255), nullable=False)
     contributor: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -72,8 +71,8 @@ class Submission(Base):
     nullable=True,
     )
 
-    validation_summary: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    precheck_errors: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    validation_summary: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    precheck_errors: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -92,10 +91,10 @@ class Submission(Base):
 class UploadedFile(Base):
     __tablename__ = "uploaded_files"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     submission_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("submissions.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -112,10 +111,10 @@ class UploadedFile(Base):
 class GeneratedRecord(Base):
     __tablename__ = "generated_records"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
 
     submission_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
+        Uuid(as_uuid=True),
         ForeignKey("submissions.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -137,8 +136,8 @@ class PubChemCache(Base):
 
     formula: Mapped[str | None] = mapped_column(String(255))
     exact_mass: Mapped[str | None] = mapped_column(String(255))
-    synonyms: Mapped[list | None] = mapped_column(JSONB)
-    raw_response: Mapped[dict | None] = mapped_column(JSONB)
+    synonyms: Mapped[list | None] = mapped_column(JSON)
+    raw_response: Mapped[dict | None] = mapped_column(JSON)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -150,7 +149,7 @@ class ContributorCache(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
     source: Mapped[str] = mapped_column(String(255), nullable=False)
-    contributors: Mapped[list] = mapped_column(JSONB, nullable=False)
+    contributors: Mapped[list] = mapped_column(JSON, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

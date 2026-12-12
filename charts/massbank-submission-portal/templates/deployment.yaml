@@ -1,3 +1,6 @@
+{{- if ne (int .Values.replicaCount) 1 }}
+{{- fail "SQLite storage requires replicaCount: 1" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,9 +18,8 @@ spec:
   template:
     metadata:
       annotations:
-        # restart the portal when its settings or setup script change
+        # restart the portal when its settings change
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
-        checksum/db-setup: {{ include (print $.Template.BasePath "/db-setup-configmap.yaml") . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -37,49 +39,6 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      initContainers:
-        - name: {{ .Chart.Name }}-wait-for-postgres
-          image: postgres:17-alpine
-          imagePullPolicy: IfNotPresent
-          command:
-            - sh
-            - -c
-            - |
-              until pg_isready -U {{ .Values.username }} -h {{ include "massbank-submission-portal.dbHost" . }} -p 5432; do
-                echo "waiting for postgres at {{ include "massbank-submission-portal.dbHost" . }}:5432..."
-                sleep 2
-              done
-        - name: {{ .Chart.Name }}-db-setup
-          image: postgres:17-alpine
-          imagePullPolicy: IfNotPresent
-          command: ["sh", "/db-setup/db-setup.sh"]
-          env:
-            - name: DB_HOST
-              value: {{ include "massbank-submission-portal.dbHost" . | quote }}
-            - name: DB_NAME
-              value: {{ .Values.database.name | quote }}
-            - name: ADMIN_USER
-              value: {{ .Values.username | quote }}
-            - name: ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-pw
-                  key: password
-            - name: DEDICATED
-              value: {{ .Values.database.dedicatedUser | quote }}
-            {{- if .Values.database.dedicatedUser }}
-            - name: PORTAL_USER
-              value: {{ .Values.database.portalUsername | quote }}
-            - name: PORTAL_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.database.portalPasswordSecret }}
-                  key: password
-            {{- end }}
-          volumeMounts:
-            - name: db-setup
-              mountPath: /db-setup
-              readOnly: true
       containers:
         - name: {{ .Chart.Name }}
           {{- with .Values.securityContext }}
@@ -92,12 +51,6 @@ spec:
             - configMapRef:
                 name: {{ include "massbank-submission-portal.fullname" . }}-env-configmap
           env:
-            # with dedicatedUser=true this is the portal account's password only
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "massbank-submission-portal.dbPasswordSecret" . }}
-                  key: password
             - name: GITHUB_CLIENT_ID
               valueFrom:
                 secretKeyRef:
@@ -141,9 +94,6 @@ spec:
         - name: runtime
           persistentVolumeClaim:
             claimName: {{ include "massbank-submission-portal.fullname" . }}-runtime-pvc
-        - name: db-setup
-          configMap:
-            name: {{ include "massbank-submission-portal.fullname" . }}-db-setup
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

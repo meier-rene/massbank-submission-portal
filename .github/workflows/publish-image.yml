@@ -67,18 +67,22 @@ jobs:
           docker run --rm \
             -e TOKEN_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
             -e SESSION_SECRET=test-session-secret \
-            -e DATABASE_URL=postgresql+psycopg://test:test@localhost/test \
+            -e DATABASE_URL=sqlite:////tmp/portal.sqlite3 \
             "$image" python -c "import app.main; print('application import ok')"
 
-          echo "--- Java must be 21"
+          echo "--- Java must be 25"
           java_version=$(docker run --rm "$image" java -version 2>&1)
           echo "$java_version"
-          [[ "$java_version" == *'version "21'* ]]
+          [[ "$java_version" == *'version "25'* ]]
 
           echo "--- Portal must find the validator baked into the image"
           jar=$(docker run --rm "$image" python -c "from app.massbank.validator import find_validator_jar; print(find_validator_jar())")
           echo "$jar"
           [[ "$jar" == /opt/massbank-tools/MassBank-cli-tools/lib/Validator.jar ]]
+
+          echo "--- Validator must accept a known record and reject malformed input"
+          docker run --rm "$image" python -c "from pathlib import Path; from app.massbank.validator import run_massbank_validation; result=run_massbank_validation(Path('test-data/MSBNK-IPB_Halle-PB000122.txt')); assert result['success'], result['log']; assert 'Validator version: 1.4' in result['log'], result['log']; print('validator 1.4 accepted known record')"
+          docker run --rm "$image" python -c "from pathlib import Path; from tempfile import TemporaryDirectory; from app.massbank.validator import run_massbank_validation; temp=TemporaryDirectory(); path=Path(temp.name)/'invalid.txt'; path.write_text('not a MassBank record\\n'); result=run_massbank_validation(path); assert not result['success'], result['log']; print('malformed record rejected')"
 
           echo "--- SPLASH must match the known value for the test peaks"
           splash=$(docker run --rm "$image" python -c "from app.massbank.splash_generator import generate_splash; print(generate_splash([{'mz':100.0,'intensity':200},{'mz':150.0,'intensity':500},{'mz':200.0,'intensity':1000}]))")

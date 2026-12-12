@@ -6,29 +6,6 @@ host: "msbi.ipb-halle.de"
 # /<pathPrefix>-submit and returns users to /<pathPrefix>/submit after login
 pathPrefix: "MassBank"
 
-# --- database ---------------------------------------------------------------
-# The portal keeps its data in its own database on MassBank's postgres
-# ({{ .Release.Name }}-postgres).
-# username of the shared MassBank postgres account (a superuser), password in
-# the "postgres-pw" secret, key "password" - same as the other MassBank charts
-username: &username "massbank"
-database:
-  # postgres service; empty = {{ .Release.Name }}-postgres (right when installed
-  # inside the MassBank umbrella chart). As a separate release next to MassBank,
-  # set it to "<massbank release>-postgres", e.g. "massbank-postgres".
-  host: ""
-  name: "submissions"
-  # true  (recommended): the portal uses its own account, which owns only the
-  #       "submissions" database. A setup step creates it if missing, using the
-  #       shared account; the running portal never sees that password.
-  # false: the portal uses the shared "massbank" account, like the other charts.
-  # Switching either way keeps all data.
-  dedicatedUser: true
-  # used when dedicatedUser=true
-  portalUsername: "submission_portal"
-  # secret with the portal account's password, key "password"
-  portalPasswordSecret: "submission-portal-db"
-
 # --- application secrets ------------------------------------------------------
 # existing secret with keys: github-client-id, github-client-secret,
 # session-secret, token-encryption-key
@@ -42,7 +19,7 @@ github:
   prTargetBaseBranch: "main"
 
 # --- storage --------------------------------------------------------------------
-# uploads and git working copies (/app/runtime)
+# SQLite database, uploads and git working copies (/app/runtime); back up this volume.
 persistence:
   storageClass: ""
   size: 5Gi
