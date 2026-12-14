@@ -277,6 +277,8 @@ A few things that were changed or added during the test setup:
 
 - GitHub tokens are kept on the server, encrypted, and not in the browser cookie.
   They're deleted on logout, and a login lasts 8 hours.
+- Use **Log out** on the portal home or upload page to end the portal session.
+  This does not sign you out of GitHub itself or revoke the app's GitHub authorization.
 - The portal only asks GitHub for `read:user` and `public_repo`.
 - Users can only see and change their own submissions.
 - File names, contributor names and accessions are checked, so nothing can be written
